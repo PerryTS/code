@@ -1,0 +1,20 @@
+diff --git a/src/vs/workbench/services/keybinding/browser/keyboardLayoutService.ts b/src/vs/workbench/services/keybinding/browser/keyboardLayoutService.ts
+index f155e276..bbff813e 100644
+--- a/src/vs/workbench/services/keybinding/browser/keyboardLayoutService.ts
++++ b/src/vs/workbench/services/keybinding/browser/keyboardLayoutService.ts
+@@ -458,9 +458,13 @@ export class BrowserKeyboardMapperFactory extends BrowserKeyboardMapperFactoryBa
+ 		// super(notificationService, storageService, commandService);
+ 		super(configurationService);
+ 
+-		const platform = isWindows ? 'win' : isMacintosh ? 'darwin' : 'linux';
++		// PerryCode: literal specifiers instead of a computed URL, so the layouts are part of the
++		// bundle and no module is loaded by name at run time.
++		const layouts = isWindows ? import('./keyboardLayouts/layout.contribution.win.js')
++			: isMacintosh ? import('./keyboardLayouts/layout.contribution.darwin.js')
++				: import('./keyboardLayouts/layout.contribution.linux.js');
+ 
+-		import(/* webpackIgnore: true */FileAccess.asBrowserUri(`vs/workbench/services/keybinding/browser/keyboardLayouts/layout.contribution.${platform}.js` satisfies AppResourcePath).path).then((m) => {
++		layouts.then((m) => {
+ 			const keymapInfos: IKeymapInfo[] = m.KeyboardLayoutContribution.INSTANCE.layoutInfos;
+ 			this._keymapInfos.push(...keymapInfos.map(info => (new KeymapInfo(info.layout, info.secondaryLayouts, info.mapping, info.isUserKeyboardLayout))));
+ 			this._mru = this._keymapInfos;

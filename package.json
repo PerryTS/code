@@ -1,0 +1,24 @@
+{
+  "name": "perrycode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Perry-friendly, extension-free trim of VS Code (Code - OSS) for Perry Feather",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:min": "node scripts/build.mjs --minify",
+    "start": "electron .",
+    "test": "node scripts/test.mjs",
+    "perry:audit": "node scripts/perry-audit.mjs",
+    "perry:check": "node scripts/perry-check.mjs",
+    "size": "node scripts/audit.mjs",
+    "vendor": "node scripts/vendor.mjs",
+    "gen:builtins": "node scripts/gen-builtins.mjs"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "esbuild": "^0.25.0"
+  }
+}

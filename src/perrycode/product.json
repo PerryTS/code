@@ -1,0 +1,11 @@
+{
+	"nameShort": "PerryCode",
+	"nameLong": "PerryCode",
+	"applicationName": "perrycode",
+	"dataFolderName": ".perrycode",
+	"urlProtocol": "perrycode",
+	"quality": "stable",
+	"licenseName": "MIT",
+	"reportIssueUrl": "",
+	"enableTelemetry": false
+}
