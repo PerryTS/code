@@ -46,7 +46,7 @@ workbench falls back to memory and simply forgets that state.
 | Upstream | PerryCode | Why |
 |---|---|---|
 | Extension host, marketplace, extension management | None. Themes, file icons, language definitions and snippets of the code-free built-in extensions are compiled into the bundle and fed to the same extension points (`browser/builtinExtensions.ts`). | Extensions are code loaded at run time. |
-| TextMate grammars on oniguruma (wasm), tree-sitter (wasm) | Monarch tokenizer from the editor sources with monaco-editor's grammars, 48 language ids; VS Code color themes are applied through a token-to-scope table (`languages/tokenization.ts`). | No WebAssembly engine; the oniguruma path gives wrong tokens on Perry today. |
+| TextMate grammars on oniguruma (wasm), tree-sitter (wasm) | Monarch tokenizer from the editor sources with monaco-editor's grammars, 50 language ids; VS Code color themes are applied through a token-to-scope table (`languages/tokenization.ts`). | No WebAssembly engine; the oniguruma path gives wrong tokens on Perry today. |
 | Web workers started from a Blob of generated source | The editor worker and the output link detector run in the UI thread behind the same protocol (`browser/inProcessWorkerService.ts`). | A Blob worker is code that only exists at run time. |
 | ripgrep / search worker | Search over the file service, with `.gitignore`, excludes, cancellation (`browser/fileServiceSearch.ts`). | No child processes, no workers. |
 | Native file dialogs | The workbench's own quick-pick file dialog. | No dialog API needed from the host. |
@@ -77,7 +77,8 @@ timers, `WebAssembly`, run time `import()`, `Worker`, `importScripts`, `document
 element injection, service workers and `javascript:` URLs. Current result: none. It also lists, for
 information, the constructs that are legal but worth knowing about on a young runtime: `Proxy`
 (6 sites: dependency injection of delayed services, tree sticky scroll, the worker protocol),
-`WeakRef` (3), IndexedDB and one Blob URL (file download).
+`WeakRef` (3), IndexedDB, one Blob URL (file download) and one function-source `toString()`. It also
+lists two `fetch` hits, but those are methods named `fetch`, not network calls.
 
 `npm run perry:check` runs `perry check` on the bundle. With Perry 0.5.1663 the whole bundle parses and
 lowers with 0 errors in about 22 seconds; the only diagnostics are 23 browser globals that stock Perry
@@ -86,14 +87,16 @@ does not know and the Feather host provides (`document`, `navigator`, `KeyboardE
 `ClipboardItem`, `FileReader`, `OffscreenCanvas`, `Notification`, `Audio`, `Animation`, `CSS`,
 `DOMRect`, `Node`, `ErrorEvent`, `UIEvent`, `TextUpdateEvent`, `GPUBufferUsage`, `GPUTextureUsage`).
 
-**Status (2026-11-30):** PerryCode is compiled ahead of time by Perry into native code and runs on Perry
-Feather on macOS, on an iPhone and on an iPad, with no JavaScript engine in the app. The workbench starts and
-renders; input on iOS is still in progress.
+**Status (2026-11-30):** Perry compiles PerryCode ahead of time into native code, and it runs on Perry
+Feather with no JavaScript engine in the app. It runs on macOS, on an iPhone 16 Pro, and on an iPad Pro, where
+touch and the keyboard work.
+The native app does not provide the `window.perrycode` bridge yet, so it runs on the in-memory demo workspace:
+edits are not written to disk.
 
 ## Layout
 
 ```
-src/perrycode/                 everything written for PerryCode (about 2,300 lines)
+src/perrycode/                 everything written for PerryCode (about 2,400 lines)
   workbench.main.ts            the curated module list: what is not imported here is not in the product
   browser/main.ts              renderer start-up (replaces upstream's web.main.ts)
   browser/*.ts                 host file system, search, in-process workers, built-ins, null services
