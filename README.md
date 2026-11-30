@@ -4,16 +4,19 @@ A trimmed, extension-free build of VS Code (Code - OSS 1.148.0) made to be compi
 on Perry Feather: one renderer bundle, no extension host, no Node in the renderer, no WebAssembly, no
 web workers, no code created at run time, and no npm packages at run time.
 
-It is still the real VS Code workbench: explorer, tabs and split editors, the Monaco editor with all
-its built-in editing features, quick open, command palette, Find in Files with replace, settings and
-keybindings editors, color themes, file icons, snippets, problems and output panels.
+It is still the real VS Code workbench, in the classic desktop look (Dark Modern, menu bar, flat
+panes): explorer, tabs and split editors, the Monaco editor with all its built-in editing features,
+quick open, command palette, Find in Files with replace, the Search Editor, the integrated terminal,
+settings and keybindings editors, color themes, file icons, snippets, problems and output panels. Folders open through native
+dialogs, recent folders and the command line, each window on its own folder.
 
 ## Quick start
 
 ```sh
-npm install          # esbuild + electron, nothing else
+npm install          # esbuild + electron, and node-pty for the terminal's host part
 npm run build        # dist/ (readable, with source map); npm run build:min for the 8 MB build
-npm start -- /path/to/folder
+                     # --target ios|minimal picks another feature set (features.json)
+npm start -- /path/to/folder   # while it runs, another `npm start -- <folder>` opens a new window
 npm test             # Perry audit + scripted Electron scenarios
 npm run perry:check  # `perry check` over the bundle
 ```
@@ -26,13 +29,16 @@ which is the reference behaviour for the native build.
 | File | What |
 |---|---|
 | `index.html`, `workbench.js`, `workbench.css`, `media/*`, `extensions/theme-seti/icons/seti.woff` | The renderer. One ES module, 15 MB readable / 8 MB minified, no other script is ever loaded. |
-| `main.cjs` | Electron main process: one window and the file system bridge. Uses `electron` (`app`, `BrowserWindow`, `ipcMain`, `shell`) and node `fs`, `path`, `os`. |
+| `main.cjs` | Electron main process: windows, application menu, file system bridge, native dialogs, host parts of feature modules. Uses `electron` (`app`, `BrowserWindow`, `ipcMain`, `dialog`, `Menu`, `shell`) and node `fs`, `path`, `os`. |
 | `preload.cjs` | Installs the host bridge with `contextBridge` + `ipcRenderer`. |
 
 The renderer talks to the machine only through `window.perrycode` (contract in
 `src/perrycode/common/host.ts`): a promise based file system (stat, readdir, readFile, writeFile,
 mkdir, delete, rename, copy, watch), the home and user data directories, `openExternal` and
-`setTitle`. Without that object the same bundle runs on an in-memory demo workspace
+`setTitle`, and optional capabilities: `dialogs` (native open/save), `windows` (new window) and
+`features.<name>` (host parts of feature modules). A host leaves out what it cannot do and the
+workbench degrades: without `dialogs` it uses its own quick-pick file dialog, without `windows`
+a new window is a new browser tab. Without that object the same bundle runs on an in-memory demo workspace
 (`PERRYCODE_NO_HOST=1 npm start`), which is the cheapest first target on a new host: it needs no
 desktop bridge at all.
 
@@ -49,11 +55,13 @@ workbench falls back to memory and simply forgets that state.
 | TextMate grammars on oniguruma (wasm), tree-sitter (wasm) | Monarch tokenizer from the editor sources with monaco-editor's grammars, 50 language ids; VS Code color themes are applied through a token-to-scope table (`languages/tokenization.ts`). | No WebAssembly engine; the oniguruma path gives wrong tokens on Perry today. |
 | Web workers started from a Blob of generated source | The editor worker and the output link detector run in the UI thread behind the same protocol (`browser/inProcessWorkerService.ts`). | A Blob worker is code that only exists at run time. |
 | ripgrep / search worker | Search over the file service, with `.gitignore`, excludes, cancellation (`browser/fileServiceSearch.ts`). | No child processes, no workers. |
-| Native file dialogs | The workbench's own quick-pick file dialog. | No dialog API needed from the host. |
-| Optional npm modules loaded at run time (iconv-lite, jschardet, external diff) | Removed. | No run time module loading. |
+| Native file dialogs | Native dialogs through the host's optional `dialogs` capability; the workbench's own quick-pick dialog where the host has none (or with `files.simpleDialog.enable`). | A host can start without a dialog API. |
+| Optional npm modules loaded at run time (iconv-lite, jschardet, external diff, xterm.js) | Removed, except xterm.js and six of its addons: vendored (`src/perrycode/vendor/xterm`) and imported statically by the terminal feature. | No run time module loading. |
+| Terminal: a pty host process with session persistence/revival and shell integration injection | One PTY per terminal in the host, over the `node-pty` API (Electron: the npm package; Feather: Perry implements it natively). Terminals end with their window; no shell integration, so no command decorations, suggest or quick fixes. Not in the `ios` target (no processes on iOS). | One process; same host code for Electron and Feather. |
 | Keyboard layouts loaded by computed URL | Literal imports (the only patch to an upstream file, `patches/vscode.patch`). | Same. |
 | Telemetry, experiments, update checks, accounts, settings sync | Not present; the services answer "not available" (`browser/nullServices.ts`). The renderer makes no network request. | Contained. |
-| Chat/agents, notebooks, terminal, debug, source control, tasks, testing, remote, webviews, search editor, outline, language detection | Not included. | Each needs an extension host, a process, or wasm. |
+| Chat/agents, notebooks, debug, source control, tasks, testing, remote, webviews, outline, language detection | Not included yet. Features come back as feature modules (`src/perrycode/features/README.md` has the recipe and the plan for git). | Each needs an extension host, a process, or wasm. |
+| Modern UI (floating cards, 2026 themes, hamburger menu) on by default | Classic defaults: `workbench.experimental.modernUI: false`, Dark Modern / Light Modern, `window.menuBarVisibility: classic`, Accounts button hidden (`CLASSIC_DEFAULTS` in `browser/main.ts`). All ordinary settings. | The familiar desktop VS Code. |
 
 Consequences worth knowing:
 
@@ -61,14 +69,18 @@ Consequences worth knowing:
   word-based completion, snippets, comment toggling and auto-indent, but no IntelliSense, diagnostics,
   go to definition or formatting: in VS Code all of that comes from extensions.
 - **Encodings:** UTF-8 (with or without BOM) and UTF-16 only.
-- **One window, one folder.** Opening another folder reloads the page with `?folder=<path>`.
-  Multi-root workspaces are not supported.
+- **One folder per window.** Opening another folder in the same window reloads it with
+  `?folder=<path>`; New Window and "open in new window" ask the host for another window. Multi-root
+  workspaces are not supported.
 - **Diffing and search run on the UI thread.** Fine for normal files; a very large diff or a search
   over a huge tree will block input while it runs.
 - Languages VS Code ships without a matching Monarch grammar (for example Makefile, LaTeX, Groovy,
   diff, log) open with their language mode, brackets and comments, but uncolored.
-- A few entry points to removed features are still visible and do nothing: the Accounts button in the
-  activity bar, "Browse Color Themes in Marketplace", and "Open in editor" in the search view.
+- One entry point to a removed feature is still visible and does nothing: "Browse Color Themes in
+  Marketplace".
+- On macOS the workbench draws the title bar (menus, command center) under the window's traffic
+  lights; the native menu only has the application, clipboard and window items, so that no native
+  shortcut takes one the workbench uses (⌘W closes the editor, not the window).
 
 ## Perry friendliness
 
@@ -87,6 +99,11 @@ does not know and the Feather host provides (`document`, `navigator`, `KeyboardE
 `ClipboardItem`, `FileReader`, `OffscreenCanvas`, `Notification`, `Audio`, `Animation`, `CSS`,
 `DOMRect`, `Node`, `ErrorEvent`, `UIEvent`, `TextUpdateEvent`, `GPUBufferUsage`, `GPUTextureUsage`).
 
+With Perry 0.5.1663 the desktop target (Search Editor and terminal features) still checks with 0
+errors; xterm.js adds five host globals (`DOMMatrix`, `ImageData`, `Path2D`, `WheelEvent`, `window`),
+28 in all, every one a standard Blink API. The terminal's host part
+(`src/perrycode/features/terminal/main.ts`, electron + fs + path + node-pty) passes `perry check` too.
+
 **Status (2026-11-30):** Perry compiles PerryCode ahead of time into native code, and it runs on Perry
 Feather with no JavaScript engine in the app. It runs on macOS, on an iPhone 16 Pro, and on an iPad Pro, where
 touch and the keyboard work.
@@ -97,17 +114,22 @@ edits are not written to disk.
 
 ```
 src/perrycode/                 everything written for PerryCode (about 2,400 lines)
-  workbench.main.ts            the curated module list: what is not imported here is not in the product
+  workbench.main.ts            the curated core module list: what is not imported here (or by an
+                               enabled feature module) is not in the product
+  features/                    feature modules: upstream features brought back one by one, chosen per
+                               target in features.json (README.md there: how to add one)
   browser/main.ts              renderer start-up (replaces upstream's web.main.ts)
   browser/*.ts                 host file system, search, in-process workers, built-ins, null services
   languages/                   Monarch grammars (vendored from monaco-editor) and theme bridge
   builtin/                     generated: themes, icon theme, language definitions, snippets
-  stubs/vs/**                  33 stand-ins that replace upstream modules of the same path
-  electron/                    main + preload
+  vendor/xterm/                xterm.js 6.1 beta + addons, ESM builds (MIT), for the terminal
+  stubs/vs/**                  37 stand-ins that replace upstream modules of the same path
+  electron/                    main (windows, menu), fs, dialogs, preload
   common/host.ts               the host bridge contract
-src/vs/                        vendored upstream sources: exactly the 1,822 files the bundle uses (MIT)
+src/vs/                        vendored upstream sources: exactly the files the bundles of all targets use, about 2,100 (MIT)
 patches/vscode.patch           the one change made to an upstream file
 scripts/                       build, test, audit and maintenance tools
+features.json                  feature modules per build target (desktop, ios, minimal)
 upstream.lock.json             pinned upstream revisions
 ```
 
@@ -142,7 +164,7 @@ git -C upstream/vscode apply ../../patches/vscode.patch
 # codicon.ttf comes from the @vscode/codicons package pinned in upstream.lock.json:
 #   copy dist/codicon.ttf to upstream/vscode/src/vs/base/browser/ui/codicons/codicon/
 npm run gen:builtins      # themes, language definitions, snippets, Monarch grammars
-npm run vendor            # link upstream, build, copy the files the bundle uses into src/vs
+npm run vendor            # link upstream, build every target, copy the files they use into src/vs
 npm run vendor -- --link  # or: develop against all of upstream (src/vs becomes a symlink)
 ```
 

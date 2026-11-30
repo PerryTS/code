@@ -1,0 +1,7 @@
+{
+	"description": "Search Editor: search results in a full editor tab (\"Open in editor\" in the Search view, Search Editor: New Search Editor). Upstream contrib/searchEditor, no host part.",
+	"lifts": [
+		"vs/workbench/contrib/searchEditor/browser/searchEditorActions.ts",
+		"vs/workbench/contrib/searchEditor/browser/searchEditorInput.ts"
+	]
+}

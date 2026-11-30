@@ -8,6 +8,8 @@
 import './bootstrap.js';
 import '../workbench.main.js';
 import './services.js';
+// Feature modules come last: their registrations win over the "not available" services.
+import 'perrycode:features/workbench';
 
 import { domContentLoaded } from '../../vs/base/browser/dom.js';
 import { mainWindow } from '../../vs/base/browser/window.js';
@@ -53,6 +55,7 @@ import { CanonicalUriService } from '../../vs/workbench/services/workspaces/comm
 import { WorkspaceTrustEnablementService, WorkspaceTrustManagementService } from '../../vs/workbench/services/workspaces/common/workspaceTrust.js';
 import { getHost, IPerryCodeHost } from '../common/host.js';
 import { HostFileSystemProvider } from './hostFileSystemProvider.js';
+import { applyTitleBarInset } from './hostIntegration.js';
 import { NullRemoteAgentService } from './nullServices.js';
 import { ITelemetryService } from '../../vs/platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../vs/platform/telemetry/common/telemetryUtils.js';
@@ -63,30 +66,65 @@ import { getSingletonServiceDescriptors } from '../../vs/platform/instantiation/
 
 const FOLDER_QUERY = 'folder';
 
+/**
+ * PerryCode looks and behaves like classic desktop VS Code out of the box; every one of these is
+ * an ordinary setting the user can change.
+ */
+const CLASSIC_DEFAULTS: Record<string, unknown> = {
+	// No floating cards, rounded panes and pill tabs (upstream's "Modern UI", on by default in 1.148).
+	'workbench.experimental.modernUI': false,
+	// Dark Modern / Light Modern instead of the 2026 themes.
+	'workbench.colorTheme': 'Dark Modern',
+	'workbench.preferredDarkColorTheme': 'Dark Modern',
+	'workbench.preferredLightColorTheme': 'Light Modern',
+	// File, Edit, Selection, View, Go, Help in the title bar instead of a hamburger button.
+	'window.menuBarVisibility': 'classic',
+	// The web workbench defaults to auto save; behave like desktop VS Code instead.
+	'files.autoSave': 'off',
+};
+
 /** Opening a folder is a page reload with `?folder=<path>`: one window, one workspace. */
 class WorkspaceProvider implements IWorkspaceProvider {
 
 	readonly trusted = true;
 	readonly workspace: IWorkspace;
 
-	constructor(host: IPerryCodeHost | undefined) {
+	constructor(private readonly host: IPerryCodeHost | undefined) {
 		const query = new URL(mainWindow.location.href).searchParams;
 		const folder = query.get(FOLDER_QUERY) ?? (query.has('empty') ? undefined : host?.initialFolder ?? (host ? undefined : '/workspace'));
 		this.workspace = folder ? { folderUri: URI.file(folder) } : undefined;
 	}
 
-	async open(workspace: IWorkspace): Promise<boolean> {
-		const url = new URL(mainWindow.location.href);
-		url.search = '';
-		if (workspace && 'folderUri' in workspace && workspace.folderUri.scheme === Schemas.file) {
-			url.searchParams.set(FOLDER_QUERY, workspace.folderUri.fsPath);
-		} else if (!workspace) {
-			url.searchParams.set('empty', '1');
-		} else {
+	async open(workspace: IWorkspace, options?: { reuse?: boolean }): Promise<boolean> {
+		if (workspace && !('folderUri' in workspace && workspace.folderUri.scheme === Schemas.file)) {
 			return false; // multi-root workspaces and non-file folders are not supported
 		}
-		mainWindow.location.href = url.toString();
-		return true;
+		const folder = workspace ? workspace.folderUri.fsPath : undefined;
+
+		// Same window: reload it on the other folder (or empty).
+		if (options?.reuse) {
+			mainWindow.location.href = WorkspaceProvider.urlFor(folder);
+			return true;
+		}
+
+		// New window: through the host; in a plain browser, a new tab.
+		const windows = this.host?.windows;
+		if (windows) {
+			await windows.openWindow(folder);
+			return true;
+		}
+		return !!mainWindow.open(WorkspaceProvider.urlFor(folder), '_blank');
+	}
+
+	private static urlFor(folder: string | undefined): string {
+		const url = new URL(mainWindow.location.href);
+		url.search = '';
+		if (folder) {
+			url.searchParams.set(FOLDER_QUERY, folder);
+		} else {
+			url.searchParams.set('empty', '1');
+		}
+		return url.toString();
 	}
 }
 
@@ -104,8 +142,7 @@ async function main(): Promise<void> {
 		workspaceProvider,
 		// PerryCode has no extension host, so there is nothing a workspace could run.
 		enableWorkspaceTrust: false,
-		// The web workbench defaults to auto save; behave like desktop VS Code instead.
-		configurationDefaults: { 'files.autoSave': 'off' },
+		configurationDefaults: CLASSIC_DEFAULTS,
 	};
 
 	// Product
@@ -203,6 +240,7 @@ async function main(): Promise<void> {
 	};
 
 	await domContentLoaded(mainWindow);
+	applyTitleBarInset();
 
 	const workbench = new Workbench(mainWindow.document.body, undefined, serviceCollection, logService);
 	workbench.onWillShutdown(() => storageService.close());

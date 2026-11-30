@@ -45,6 +45,10 @@ module.exports = function (window, app) {
 			log.push({ level: 'error', message: `capture failed ${error}` });
 		}
 		fs.writeFileSync(path.join(outDir, 'result.json'), JSON.stringify({ result, log }, null, 1));
+		// Scenarios may open more windows; with one of them alive app.exit() was seen to hang.
+		const { BrowserWindow } = require('electron');
+		for (const other of BrowserWindow.getAllWindows()) { other.destroy(); }
+		setTimeout(() => process.exit(0), 3000).unref();
 		app.exit(0);
 	};
 	setTimeout(() => finish({ ok: false, error: 'timeout' }), timeoutMs);

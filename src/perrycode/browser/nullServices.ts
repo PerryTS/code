@@ -258,6 +258,8 @@ registerSingleton(IDataChannelService, NullDataChannelService, InstantiationType
 class NoChatWidgetService implements IChatWidgetService {
 	declare readonly _serviceBrand: undefined;
 	readonly lastFocusedWidget = undefined;
+	getWidgetsByLocations() { return []; }
+	async revealWidget() { return undefined; }
 }
 
 class NoQuickChatService implements IQuickChatService {

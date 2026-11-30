@@ -1,0 +1,8 @@
+{
+	"$comment": "Feature modules (src/perrycode/features/<name>) built into each target. `npm run build -- --target <name>`; `desktop` is the default; `minimal` (no features) keeps the core building on its own. See src/perrycode/features/README.md.",
+	"targets": {
+		"desktop": ["searchEditor", "terminal"],
+		"ios": ["searchEditor"],
+		"minimal": []
+	}
+}

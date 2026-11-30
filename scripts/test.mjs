@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = (...args) => spawnSync(process.execPath, args, { stdio: 'inherit', cwd: root }).status === 0;
 let ok = node('scripts/perry-audit.mjs');
-for (const scenario of ['basic', 'features']) {
+for (const scenario of ['basic', 'features', 'workbench', 'terminal']) {
 	const workspace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'perrycode-test-')), 'ws');
 	fs.cpSync(path.join(root, 'test/fixture-workspace'), workspace, { recursive: true });
 	console.log(`\n--- scenario ${scenario}`);

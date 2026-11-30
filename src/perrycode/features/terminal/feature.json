@@ -1,0 +1,5 @@
+{
+	"description": "Integrated terminal: upstream contrib/terminal, xterm.js (vendored, static), one host PTY per terminal (node-pty API; Perry implements it natively)",
+	"lifts": [],
+	"hostModules": ["node-pty"]
+}

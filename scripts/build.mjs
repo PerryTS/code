@@ -2,6 +2,8 @@
 //
 //   node scripts/build.mjs            development build (readable, source maps)
 //   node scripts/build.mjs --minify   production build
+//   --target <name>                   feature set from features.json (default: desktop)
+//   --target all                      every feature of every target (used by scripts/vendor.mjs)
 //
 // Output (dist/): index.html, workbench.js, workbench.css, media/*, main.cjs, preload.cjs
 import * as esbuild from 'esbuild';
@@ -14,6 +16,8 @@ const dist = path.join(root, 'dist');
 const args = new Set(process.argv.slice(2));
 const minify = args.has('--minify');
 const noStubs = args.has('--no-stubs'); // diagnostics: graph of the untrimmed entry (see scripts/audit.mjs)
+const targetArg = process.argv.indexOf('--target');
+const target = targetArg === -1 ? 'desktop' : process.argv[targetArg + 1];
 const metaDir = path.join(root, 'out', 'meta');
 fs.mkdirSync(metaDir, { recursive: true });
 
@@ -24,8 +28,69 @@ const product = {
 	version: lock.vscode.tag,
 	perrycodeVersion: pkg.version,
 	commit: lock.vscode.revision,
+	perrycodeTarget: target,
 	date: new Date().toISOString(),
 };
+
+//#region feature modules (src/perrycode/features/<name>, selected per target in features.json)
+
+const featuresDir = path.join(root, 'src/perrycode/features');
+const featureConfig = JSON.parse(fs.readFileSync(path.join(root, 'features.json'), 'utf8'));
+if (target !== 'all' && !featureConfig.targets[target]) {
+	console.error(`unknown target "${target}"; features.json has: ${Object.keys(featureConfig.targets).join(', ')}, all`);
+	process.exit(1);
+}
+const requested = target === 'all' ? Object.values(featureConfig.targets).flat() : featureConfig.targets[target];
+/** Enabled features in dependency order. */
+const features = [];
+const manifests = new Map();
+const addFeature = (name, from) => {
+	if (manifests.has(name)) { return; }
+	const file = path.join(featuresDir, name, 'feature.json');
+	if (!fs.existsSync(file)) {
+		console.error(`feature "${name}"${from ? ` (required by ${from})` : ''} has no ${path.relative(root, file)}`);
+		process.exit(1);
+	}
+	const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+	manifests.set(name, manifest);
+	for (const dependency of manifest.requires ?? []) { addFeature(dependency, name); }
+	features.push(name);
+};
+for (const name of requested) { addFeature(name); }
+/** Stubs that enabled features need lifted, as paths relative to src/vs. */
+const liftedStubs = new Set(features.flatMap(name => (manifests.get(name).lifts ?? []).map(lift => lift.replace(/^(src\/)?vs\//, ''))));
+/** Packages a feature's host part loads at run time (native Node modules): outside the shell bundle. */
+const hostModules = [...new Set(features.flatMap(name => manifests.get(name).hostModules ?? []))];
+for (const lift of liftedStubs) {
+	if (!fs.existsSync(path.join(root, 'src/perrycode/stubs/vs', lift))) {
+		console.warn(`note: a feature lifts vs/${lift}, but there is no stub for it (remove it from "lifts")`);
+	}
+}
+
+/** `perrycode:features/{workbench,main,preload}`: one import per enabled feature that has that part. */
+const featuresPlugin = {
+	name: 'features',
+	setup(build) {
+		build.onResolve({ filter: /^perrycode:features\// }, args => ({ path: args.path, namespace: 'perrycode-features' }));
+		build.onLoad({ filter: /.*/, namespace: 'perrycode-features' }, args => {
+			const part = args.path.slice('perrycode:features/'.length);
+			const withPart = features.filter(name => fs.existsSync(path.join(featuresDir, name, `${part}.ts`)));
+			const lines = withPart.map((name, i) => part === 'workbench' ? `import './${name}/workbench.ts';` : `import f${i} from './${name}/${part}.ts';`);
+			if (part === 'workbench') {
+				lines.push(`export const features = ${JSON.stringify(features)};`);
+			} else if (part === 'main') {
+				lines.push(`export const featureHosts = [${withPart.map((name, i) => `{ name: ${JSON.stringify(name)}, register: f${i} }`).join(', ')}];`);
+			} else if (part === 'preload') {
+				lines.push(`export const featureBridges = [${withPart.map((name, i) => `{ name: ${JSON.stringify(name)}, create: f${i} }`).join(', ')}];`);
+			} else {
+				return { errors: [{ text: `unknown feature part ${part}` }] };
+			}
+			return { contents: lines.join('\n'), loader: 'ts', resolveDir: featuresDir };
+		});
+	}
+};
+
+//#endregion
 
 const tsconfigRaw = JSON.stringify({ compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } });
 
@@ -79,7 +144,9 @@ const stubsPlugin = {
 	setup(build) {
 		build.onLoad({ filter: /\.ts$/ }, async args => {
 			if (!args.path.startsWith(vsRoot + path.sep)) { return undefined; }
-			const stub = path.join(stubsRoot, path.relative(vsRoot, args.path));
+			const rel = path.relative(vsRoot, args.path);
+			if (liftedStubs.has(rel.split(path.sep).join('/'))) { return undefined; }
+			const stub = path.join(stubsRoot, rel);
 			if (!fs.existsSync(stub)) { return undefined; }
 			return { contents: await fs.promises.readFile(stub, 'utf8'), loader: 'ts', resolveDir: path.dirname(args.path), watchFiles: [stub] };
 		});
@@ -104,9 +171,10 @@ const renderer = await esbuild.build({
 	outdir: dist,
 	loader: { '.ttf': 'file', '.svg': 'file', '.png': 'file', '.sh': 'text' },
 	assetNames: 'media/[name]-[hash]',
-	plugins: noStubs ? [noPackagesPlugin, productPlugin] : [noPackagesPlugin, stubsPlugin, productPlugin],
+	plugins: noStubs ? [featuresPlugin, noPackagesPlugin, productPlugin] : [featuresPlugin, noPackagesPlugin, stubsPlugin, productPlugin],
 });
 fs.writeFileSync(path.join(metaDir, noStubs ? 'nostubs.json' : 'workbench.json'), JSON.stringify(renderer.metafile));
+console.log(`target ${target}: features ${features.length ? features.join(', ') : '(none)'}`);
 report(renderer);
 
 // 2. electron main + preload
@@ -115,10 +183,11 @@ const shell = await esbuild.build({
 	format: 'cjs',
 	platform: 'node',
 	sourcemap: false,
-	external: ['electron'],
+	external: ['electron', ...hostModules],
 	entryPoints: [{ in: 'src/perrycode/electron/main.ts', out: 'main' }, { in: 'src/perrycode/electron/preload.ts', out: 'preload' }],
 	outdir: dist,
 	outExtension: { '.js': '.cjs' },
+	plugins: [featuresPlugin],
 });
 report(shell);
 

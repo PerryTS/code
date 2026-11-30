@@ -8,6 +8,8 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 export interface IChatWidgetService {
 	readonly _serviceBrand: undefined;
 	readonly lastFocusedWidget: undefined;
+	getWidgetsByLocations(location: unknown): readonly never[];
+	revealWidget(): Promise<undefined>;
 }
 
 export const IChatWidgetService = createDecorator<IChatWidgetService>('chatWidgetService');

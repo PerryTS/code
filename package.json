@@ -20,5 +20,8 @@
   "devDependencies": {
     "electron": "44.5.1",
     "esbuild": "^0.25.0"
+  },
+  "dependencies": {
+    "node-pty": "^1.2.0-beta.18"
   }
 }

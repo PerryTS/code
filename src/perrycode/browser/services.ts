@@ -19,7 +19,7 @@ import { ISearchService } from '../../vs/workbench/services/search/common/search
 import { PerryCodeSearchService } from './fileServiceSearch.js';
 import { IFileDialogService } from '../../vs/platform/dialogs/common/dialogs.js';
 import { IPathService } from '../../vs/workbench/services/path/common/pathService.js';
-import { FirstRunExplorerContribution, HostPathService, SimpleFileDialogService } from './hostIntegration.js';
+import { FirstRunExplorerContribution, HideAccountsContribution, HostPathService, SimpleFileDialogService } from './hostIntegration.js';
 
 registerSingleton(IFileDialogService, SimpleFileDialogService, InstantiationType.Delayed);
 registerSingleton(IPathService, HostPathService, InstantiationType.Delayed);
@@ -31,4 +31,5 @@ registerSingleton(ISearchService, PerryCodeSearchService, InstantiationType.Dela
 // Language definitions (brackets, comments, indentation rules) and syntax highlighting
 registerWorkbenchContribution2('perrycode.languageConfiguration', LanguageConfigurationFileHandler, WorkbenchPhase.BlockStartup);
 registerWorkbenchContribution2(MonarchTokenizationContribution.ID, MonarchTokenizationContribution, WorkbenchPhase.BlockStartup);
+registerWorkbenchContribution2(HideAccountsContribution.ID, HideAccountsContribution, WorkbenchPhase.BlockStartup);
 registerWorkbenchContribution2(FirstRunExplorerContribution.ID, FirstRunExplorerContribution, WorkbenchPhase.AfterRestored);
